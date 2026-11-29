@@ -85,6 +85,8 @@ async def async_setup_entry(
         CoolingDemandZonesSensor(coordinator, entry),
         CoolingRuntimeSensor(coordinator, entry),
         CoolingStartsSensor(coordinator, entry),
+        HeatingRuntimeSensor(coordinator, entry),
+        HeatingStartsSensor(coordinator, entry),
         CoolingRuntimeModelSensor(coordinator, entry),
         HvacPlanSensor(coordinator, entry),
         ReturnPlanSensor(coordinator, entry),
@@ -1041,6 +1043,78 @@ class CoolingStartsSensor(CoordinatorEntity[VillaHvacCoordinator], RestoreSensor
     @property
     def native_value(self) -> int:
         return self.coordinator.cool_starts_total
+
+
+class HeatingRuntimeSensor(CoordinatorEntity[VillaHvacCoordinator], RestoreSensor):
+    """v0.98.0 KPI: accumulated HEATING-call run-time (consenso_caldo on).
+
+    Same accumulator as the cooling one. total_increasing + restored, so HA
+    long-term statistics keep hours/day for the whole season (the binary_sensor
+    itself only has ~7 days of recorder history)."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Heating call runtime"
+    _attr_icon = "mdi:timer-cog-outline"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_suggested_display_precision = 2
+
+    def __init__(
+        self, coordinator: VillaHvacCoordinator, entry: VillaHvacConfigEntry
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_heating_runtime"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        if last is not None and last.native_value is not None:
+            try:
+                self.coordinator.seed_heat_runtime_base(float(last.native_value))
+            except (TypeError, ValueError):
+                pass
+
+    @property
+    def native_value(self) -> float:
+        return round(self.coordinator.heat_runtime_hours, 3)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "heating_calling": self.coordinator.data.get("consenso_caldo"),
+            "cycles_since_restart": self.coordinator.heat_cycles,
+        }
+
+
+class HeatingStartsSensor(CoordinatorEntity[VillaHvacCoordinator], RestoreSensor):
+    """v0.98.0 KPI: heating-call starts (consenso_caldo off→on), restored so it
+    is a monotonic total — HA statistics give starts/day."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Heating call starts"
+    _attr_icon = "mdi:counter"
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = "starts"
+
+    def __init__(
+        self, coordinator: VillaHvacCoordinator, entry: VillaHvacConfigEntry
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_heating_starts"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        if last is not None and last.native_value is not None:
+            try:
+                self.coordinator.seed_heat_cycles_base(float(last.native_value))
+            except (TypeError, ValueError):
+                pass
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.heat_starts_total
 
 
 class CoolingRuntimeModelSensor(CoordinatorEntity[VillaHvacCoordinator], SensorEntity):

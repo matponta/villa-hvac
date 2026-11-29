@@ -97,6 +97,47 @@ class VillaHvacCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._cycles_base = 0
         self._last_kpi_ts = None
         self._last_consenso_kpi: str | None = None
+        # v0.98.0: the same KPI pair for the HEATING call (consenso_caldo on) —
+        # the binary_sensor has no long-term statistics and the recorder keeps
+        # ~7 days, so a month of heating could not be reconstructed (29/11).
+        self._heat_runtime_base_s = 0.0
+        self.heat_runtime_s = 0.0
+        self.heat_cycles = 0
+        self._heat_cycles_base = 0
+        self._last_heat_kpi_ts = None
+        self._last_caldo_kpi: str | None = None
+
+    def seed_heat_runtime_base(self, hours: float) -> None:
+        """Seed the accumulated heating run-time from a restored value (hours)."""
+        if hours >= 0:
+            self._heat_runtime_base_s = hours * 3600.0
+
+    def seed_heat_cycles_base(self, starts: float) -> None:
+        """Seed the accumulated heating-call starts from a restored value."""
+        if starts >= 0:
+            self._heat_cycles_base = int(starts)
+
+    @property
+    def heat_starts_total(self) -> int:
+        return self._heat_cycles_base + self.heat_cycles
+
+    @property
+    def heat_runtime_hours(self) -> float:
+        return (self._heat_runtime_base_s + self.heat_runtime_s) / 3600.0
+
+    def _accumulate_heat_runtime(self, consenso: str | None) -> None:
+        now_s = dt_util.utcnow().timestamp()
+        self.heat_runtime_s, self.heat_cycles = runtime_step(
+            now_s=now_s,
+            last_ts_s=self._last_heat_kpi_ts,
+            last_consenso=self._last_caldo_kpi,
+            consenso=consenso,
+            runtime_s=self.heat_runtime_s,
+            cycles=self.heat_cycles,
+            poll_s=UPDATE_INTERVAL.total_seconds(),
+        )
+        self._last_heat_kpi_ts = now_s
+        self._last_caldo_kpi = consenso
 
     def seed_runtime_base(self, hours: float) -> None:
         """Seed the accumulated run-time from a restored sensor value (hours)."""
@@ -221,6 +262,8 @@ class VillaHvacCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ]
         consenso_freddo = self._bin_state(CONSENSO_FREDDO)
         self._accumulate_runtime(consenso_freddo)
+        consenso_caldo = self._bin_state(CONSENSO_CALDO)
+        self._accumulate_heat_runtime(consenso_caldo)
         return {
             "speeds": speeds,
             "cooling_zones": cooling_zones,
@@ -228,8 +271,10 @@ class VillaHvacCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "valves_open": valves_open,
             "valves_open_count": len(valves_open),
             "consenso_freddo": consenso_freddo,
-            "consenso_caldo": self._bin_state(CONSENSO_CALDO),
+            "consenso_caldo": consenso_caldo,
             "zone_temps": zone_temps,
             "cool_runtime_hours": self.cool_runtime_hours,
             "cool_cycles": self.cool_cycles,
+            "heat_runtime_hours": self.heat_runtime_hours,
+            "heat_cycles": self.heat_cycles,
         }

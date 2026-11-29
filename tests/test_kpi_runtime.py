@@ -82,3 +82,39 @@ async def test_seed_runtime_base_is_monotonic(hass):
     assert coord.cool_runtime_hours == 3.0
     coord.seed_runtime_base(-5.0)              # garbage restore ignored
     assert coord.cool_runtime_hours == 3.0
+
+
+# --- heating call (v0.98.0) --------------------------------------------------
+
+async def test_heat_seeds_are_monotonic_and_independent(hass):
+    coord = VillaHvacCoordinator(hass, MockConfigEntry(domain=DOMAIN))
+    coord.seed_heat_runtime_base(10.0)
+    coord.heat_runtime_s = 1800.0
+    assert coord.heat_runtime_hours == 10.5
+    coord.seed_heat_runtime_base(-1.0)
+    assert coord.heat_runtime_hours == 10.5
+    coord.seed_heat_cycles_base(7)
+    coord.heat_cycles = 2
+    assert coord.heat_starts_total == 9
+    coord.seed_heat_cycles_base(-1)
+    assert coord.heat_starts_total == 9
+    assert coord.cool_runtime_hours == 0.0 and coord.cool_starts_total == 0
+
+
+async def test_heat_call_accumulates_from_consenso_caldo(hass, freezer):
+    from datetime import timedelta
+
+    caldo = "binary_sensor.ct_consenso_caldo_villa"
+    coord = VillaHvacCoordinator(hass, MockConfigEntry(domain=DOMAIN))
+    hass.states.async_set(caldo, "off")
+    await coord._async_update_data()
+    for state in ("on", "on", "unavailable", "on", "off"):
+        freezer.tick(timedelta(seconds=30))
+        hass.states.async_set(caldo, state)
+        data = await coord._async_update_data()
+    # 3 windows that STARTED on are credited; the unavailable blip is not a
+    # second start (unavailable -> on does not count)
+    assert coord.heat_runtime_s == 90.0
+    assert coord.heat_starts_total == 1
+    assert data["heat_cycles"] == 1 and data["consenso_caldo"] == "off"
+    assert coord.cool_runtime_s == 0.0

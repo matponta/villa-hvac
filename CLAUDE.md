@@ -241,7 +241,10 @@ do local bang-bang regulation.
   const) so the pure `supervisor/` package stays HA-import-free.
 - `__init__.py` — wires coordinator + engine (policies=PRESET_POLICIES) + the
   legacy controllers; `async_unload_entry`.
-- `sensor.py` — diagnostics: `Cooling demand zones`, **`Cooling compressor runtime`
+- `sensor.py` — diagnostics: **`Heating call runtime` + `Heating call starts`
+  (v0.98.0: consenso_caldo run-hours/starts, total_increasing/restored — the
+  binary_sensor has no long-term stats, so heating history only starts here)**,
+  `Cooling demand zones`, **`Cooling compressor runtime`
   (#6 KPI, v0.48.0: consenso_freddo run-hours, total_increasing/restored — the #9
   efficiency baseline)**, `hvac_plan` (#11, incl. **`feature_graph`** P4/v0.47.0:
   per-optimizer {enabled, active, inert_reason} — "why did a feature do nothing"),

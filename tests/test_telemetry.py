@@ -128,3 +128,5 @@ async def test_telemetry_sensors_and_valve_based_demand(hass):
     assert fan.attributes["owner"] == "knx_auto"
     assert hass.states.get("sensor.office_studio_valve_duty") is not None
     assert hass.states.get("sensor.cooling_compressor_starts").state == "0"
+    assert hass.states.get("sensor.heating_call_starts").state == "0"
+    assert hass.states.get("sensor.heating_call_runtime").state == "0.0"
