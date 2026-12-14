@@ -1,6 +1,13 @@
 # Next session — kickstart prompts
 
-## v0.99.0 — wine head exclusion, `switch.cellar_split` (2026-12-14) — RELEASED, deploy in progress
+## v0.99.0 — wine head exclusion, `switch.cellar_split` (2026-12-14) — DEPLOYED 14/12 13:29 (with v0.98.0)
+**Live check 14/12 13:31→14:02 PASSED:** `switch.cellar_split` OFF (area
+Cantina vini) then `switch.split_ac` ON → wine head `off` for 31 min, the only
+cantina lever is `hvac_mode` (no setpoint/fan_mode), reason `esclusa`,
+`head_excluded` true; palestra managed (`hvac_mode` lever, off = "asciutto",
+rh_ctrl 59.2 < 63); fan duty off 13:31 → on 14:00; outdoor unit flat
+30–35 W, no pulse. Watch the cellar RH climb back toward 55 % over the next
+days (it was 41 % raw on 14/12) and decide when to turn the head back on.
 STORY_CELLAR.md "v0.99.0". Winter over-drying (RH ~40 % with split_ac ON):
 `switch.cellar_split` "Condizionatore cantina" (default ON, restored, area
 Cantina vini) OFF keeps `climate.aircon_cantina_vini_2` off (after min-on) while
