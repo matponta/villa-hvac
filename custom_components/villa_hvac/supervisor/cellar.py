@@ -48,6 +48,7 @@ REASON_RELAXED = "aria_secca"
 REASON_WARM = "troppo_calda"           # v0.91.0: above t_high, push the head
 REASON_NO_SAMPLE = "senza_misura"
 REASON_YIELD_HEAT = "cede_al_garage"   # v0.88.0: a manual heat call owns the outdoor unit
+REASON_EXCLUDED = "esclusa"            # v0.99.0: switch.cellar_split OFF, head kept off
 
 HEAD_FLOOR = 18.0        # the Daikin head's lowest cooling setpoint
 WARM_PUSH = 1.0          # °C under the setpoint while the cellar is above t_high

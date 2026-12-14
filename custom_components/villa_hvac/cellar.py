@@ -84,12 +84,20 @@ class CellarAlerts:
             return
         w = v.get("window") or {}
         t, rh = v.get("temp"), v.get("humidity")
+        # v0.99.0: with the head excluded the page is the only protection left.
+        excluded = (
+            " Il condizionatore cantina è escluso (switch Condizionatore cantina "
+            "spento): riaccendilo se serve."
+            if v.get("head_excluded") else ""
+        )
         await self._episode(
             "warm", t is not None and t > w.get("t_high", 99), now,
             CELLAR_ALERT_WARM_FOR, "Cantina vini calda",
-            f"{t:.1f} °C da oltre 3 ore (finestra fino a {w.get('t_high')} °C). "
-            "Controlla lo split della cantina e che il garage non sia in caldo."
-            if t is not None else "",
+            (
+                f"{t:.1f} °C da oltre 3 ore (finestra fino a {w.get('t_high')} °C)."
+                + (excluded or " Controlla lo split della cantina e che il garage "
+                   "non sia in caldo.")
+            ) if t is not None else "",
         )
         await self._episode(
             "cold", t is not None and t < w.get("t_low", -99), now,
@@ -102,7 +110,7 @@ class CellarAlerts:
             "damp", rh is not None and rh > CELLAR_ALERT_DAMP_RH, now,
             CELLAR_ALERT_DAMP_FOR, "Cantina vini umida",
             f"Umidità {rh:.0f}% da oltre 6 ore: rischio muffa su etichette e "
-            "scaffali." if rh is not None else "",
+            f"scaffali.{excluded}" if rh is not None else "",
         )
         await self._episode(
             "dry", rh is not None and rh < CELLAR_ALERT_DRY_RH, now,

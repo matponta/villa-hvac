@@ -320,6 +320,22 @@ def test_split_controller_cantina_relaxes_setpoint_when_dry():
     assert out[temperature_lever(CANTINA)] == 18.0   # 19 - 1, at the unit floor
 
 
+def test_split_controller_cellar_excluded_palestra_still_managed():
+    """v0.99.0: switch.cellar_split OFF takes only the wine head out of the trio."""
+    from dataclasses import replace
+    state = replace(_split_house(), cellar_split_enabled=False)
+    out = SplitGroupController()(state)
+    assert out[hvac_mode_lever(CANTINA)] == "off"
+    assert temperature_lever(CANTINA) not in out
+    assert out[hvac_mode_lever(PALESTRA_SPLIT)] == "cool"    # palestra unchanged
+    assert out[temperature_lever(PALESTRA_SPLIT)] == 24.0
+    assert hvac_mode_lever(GARAGE) not in out                # garage never commanded
+    # winter: palestra off as before, wine head off for the exclusion
+    out = SplitGroupController()(replace(_split_house(summer=False), cellar_split_enabled=False))
+    assert out[hvac_mode_lever(PALESTRA_SPLIT)] == "off"
+    assert out[hvac_mode_lever(CANTINA)] == "off"
+
+
 # --- P1: fail-safe hand-back -------------------------------------------------
 
 async def test_split_fail_safe_hands_back_managed_only(hass):

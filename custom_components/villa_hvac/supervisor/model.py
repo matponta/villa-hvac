@@ -226,6 +226,9 @@ class HouseState:
     cellar_fan_on: bool | None = None
     cellar_fan_since: datetime | None = None
     cellar_temp: float | None = None
+    # v0.99.0: switch.cellar_split (default ON). OFF = the wine head is kept
+    # `off` while split_ac still runs palestra/garage; fan + sampling unchanged.
+    cellar_split_enabled: bool = True
     # v0.90.0 palestra + bagno damp (STORY_GYM_DAMP): opt-in + the KNX pair and the
     # UP Sense fallback, already freshness-filtered (None = stale/unavailable),
     # the dehumidifier plug's live state/power, and the knobs.

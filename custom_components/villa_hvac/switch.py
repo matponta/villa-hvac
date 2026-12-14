@@ -58,6 +58,7 @@ async def async_setup_entry(
         PvBiasSwitch(entry),
         UnifiedPlannerSwitch(entry),
         SplitAcSwitch(entry),
+        CellarSplitSwitch(entry),
         FreeAirSwitch(entry),
         VmcAutoSwitch(entry),
         VmcAlertsSwitch(entry),
@@ -920,6 +921,51 @@ class SplitAcSwitch(SwitchEntity, RestoreEntity):
         engine = getattr(self._entry.runtime_data, "engine", None)
         if engine is not None:
             await engine.async_fail_safe()
+
+
+class CellarSplitSwitch(SwitchEntity, RestoreEntity):
+    """v0.99.0 wine head in or out of the split trio (default ON, restored).
+
+    OFF keeps `climate.aircon_cantina_vini_2` off (after its min-on) while
+    `switch.split_ac` still manages palestra and garage: in winter the cooling
+    dries the cellar well below its RH floor. The circulation fan, the mixed
+    reading, `sensor.cantina_vini_stato` and the cellar alerts carry on; the head
+    is never restarted by the fail-safe. Read every cycle through
+    `controller.cellar_split_enabled`; toggling nudges the engine.
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "Condizionatore cantina"
+    _attr_icon = "mdi:air-conditioner"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, entry: VillaHvacConfigEntry) -> None:
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_cellar_split"
+        # English object id like its siblings (switch.split_ac, switch.cellar_alerts);
+        # the Italian name is what the UI shows.
+        self.entity_id = "switch.cellar_split"
+        self._attr_is_on = True
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) is not None:
+            self._attr_is_on = last.state == STATE_ON
+
+    async def _request_run(self) -> None:
+        engine = getattr(self._entry.runtime_data, "engine", None)
+        if engine is not None:
+            await engine.request_run()
+
+    async def async_turn_on(self, **kwargs) -> None:
+        self._attr_is_on = True
+        self.async_write_ha_state()
+        await self._request_run()
+
+    async def async_turn_off(self, **kwargs) -> None:
+        self._attr_is_on = False
+        self.async_write_ha_state()
+        await self._request_run()
 
 
 class ShadeBlockSwitch(SwitchEntity, RestoreEntity):

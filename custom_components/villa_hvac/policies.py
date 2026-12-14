@@ -120,6 +120,7 @@ from .supervisor.gym_damp import (
     gym_palestra_rh,
 )
 from .supervisor.cellar import (
+    REASON_EXCLUDED,
     REASON_HOLD,
     REASON_YIELD_HEAT,
     CellarDecision,
@@ -1541,6 +1542,9 @@ class SplitGroupController:
         self._relaxed = False
         self._warm = False
         self.cellar_view: dict | None = None
+        # v0.99.0: last seen switch.cellar_split state, snapshotted every cycle —
+        # the fail-safe reads it because on unload the switch is already gone.
+        self.cellar_head_excluded = False
 
     @property
     def cellar_sample(self) -> CellarSample | None:
@@ -1579,6 +1583,12 @@ class SplitGroupController:
         yielding = self._heat_call(state, summer)
         if yielding:
             decision = CellarDecision("off", None, False, False, REASON_YIELD_HEAT)
+        # v0.99.0: the owner excluded the wine head (winter over-drying) — keep it
+        # off; the fan, the sampling, the view and the alerts all carry on.
+        excluded = not state.cellar_split_enabled
+        self.cellar_head_excluded = excluded
+        if excluded:
+            decision = CellarDecision("off", None, False, False, REASON_EXCLUDED)
         fan_on = cellar_fan_wanted(
             state.now, run_minutes=state.cellar_fan_minutes, drying=decision.drying,
         )
@@ -1600,6 +1610,8 @@ class SplitGroupController:
             "raw_temp": state.cellar_temp,
             "raw_humidity": z.humidity if z is not None else None,
             "enabled": state.split_enabled and actuate,
+            "head_excluded": excluded,
+            "head_held": False,
         }
         if not (actuate and state.split_enabled) or z is None or z.split_climate is None:
             self._drying = self._relaxed = self._warm = False
@@ -1613,6 +1625,7 @@ class SplitGroupController:
         self._dwell[z.zone_id] = (on, since)
         if on and decision.mode == "off":     # min-on not served yet: keep cooling
             decision = CellarDecision("cool", window.setpoint, False, False, REASON_HOLD)
+            self.cellar_view["head_held"] = True   # off asked, min-on still running
         if not on:
             return {
                 hvac_mode_lever(z.split_climate): "off",

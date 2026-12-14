@@ -1,5 +1,22 @@
 # Next session — kickstart prompts
 
+## v0.99.0 — wine head exclusion, `switch.cellar_split` (2026-12-14) — RELEASED, deploy in progress
+STORY_CELLAR.md "v0.99.0". Winter over-drying (RH ~40 % with split_ac ON):
+`switch.cellar_split` "Condizionatore cantina" (default ON, restored, area
+Cantina vini) OFF keeps `climate.aircon_cantina_vini_2` off (after min-on) while
+`switch.split_ac` still runs palestra/garage. Fan duty, mixed reading,
+`sensor.cantina_vini_stato` (`head_excluded`, reason `esclusa`, `head_held`) and
+the alerts carry on; no automatic re-enable (owner choice: alert only); the
+fail-safe never restarts an excluded head. CoolClima "Parametri" card: new row
+under "Split automatici", header toggle off (backup in the repo).
+After deploy (owner wants): `switch.cellar_split` OFF, then `switch.split_ac`
+ON → the wine head stays `off` ≥ 30 min, the palestra is managed again
+(`sensor.hvac_split`, reason on `sensor.cantina_vini_stato` = `esclusa`).
+Judge the outdoor unit on `sensor.shellyproem50_441d647549cc_energy_meter_0_power`,
+NOT `binary_sensor.cantina_split_compressore_attivo` (ANDed with the head being
+in cool/dry → off by construction while excluded). 14/12: the ~200 W / 1:45 min
+pulses every 11–25 min stopped when the head went off at 11:01.
+
 ## v0.97.0 — laundry drying via the lavanderia vasistas (2026-11-26) — DEPLOYED 26/11 12:15 (with v0.95 + v0.96)
 STORY_LAUNDRY.md. Incident 25–26/11: HA automation "Vasistas Lavanderia a/c 3"
 dropped its close (timer condition) → vasistas open 23:47→07:47, #4 held the

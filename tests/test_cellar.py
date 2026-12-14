@@ -382,3 +382,167 @@ async def test_cellar_numbers_drive_the_settings(hass):
     s = cellar_settings(hass, entry)
     assert s["cellar_setpoint_winter"] == 20.5
     assert s["cellar_fan_minutes"] == 30.0
+
+
+# --- v0.99.0: switch.cellar_split — wine head excluded, trio still managed -----
+
+from dataclasses import replace as _replace  # noqa: E402
+
+from homeassistant.core import State  # noqa: E402
+from pytest_homeassistant_custom_component.common import mock_restore_cache  # noqa: E402
+
+from custom_components.villa_hvac.engine import build_house_state  # noqa: E402
+from custom_components.villa_hvac.supervisor import LeverState  # noqa: E402
+from custom_components.villa_hvac.supervisor.cellar import REASON_EXCLUDED  # noqa: E402
+
+CELLAR_SPLIT = "switch.cellar_split"
+
+
+def _excl(state, *, on=False, min_on=5, min_off=3):
+    return _replace(
+        state, cellar_split_enabled=on,
+        split_min_on=dt.timedelta(minutes=min_on),
+        split_min_off=dt.timedelta(minutes=min_off),
+    )
+
+
+def test_excluded_head_goes_off_and_the_fan_keeps_its_duty():
+    ctrl = SplitGroupController()
+    out = ctrl(_excl(_house()))                           # minute 5
+    assert out[hvac_mode_lever(CANTINA)] == "off"
+    assert temperature_lever(CANTINA) not in out        # no setpoint
+    assert fan_mode_lever(CANTINA) not in out           # no fan_mode
+    assert out[power_lever(CELLAR_FAN)] == "on"           # 5 < 20 min/h
+    v = ctrl.cellar_view
+    assert v["head_excluded"] is True and v["reason"] == REASON_EXCLUDED
+    assert v["mode"] == "off" and v["setpoint"] is None
+    assert v["enabled"] is True                           # we still drive the fan
+    assert v["status"] == CELLAR_OK and v["humidity"] == 60.0   # sampling goes on
+    out = ctrl(_excl(_house(now=T0.replace(minute=30))))
+    assert out[power_lever(CELLAR_FAN)] == "off"          # past the duty
+    assert out[hvac_mode_lever(CANTINA)] == "off"
+    # the fan minutes knob still drives it
+    out = ctrl(_excl(_replace(_house(now=T0.replace(minute=30)), cellar_fan_minutes=60)))
+    assert out[power_lever(CELLAR_FAN)] == "on"
+
+
+def test_excluded_head_never_dries_even_when_damp():
+    # 'solo avviso' (owner, 14/12): no automatic re-enable above the RH ceiling.
+    ctrl = SplitGroupController()
+    out = ctrl(_excl(_house(now=T0.replace(minute=15), temp=18.2, rh=78.0)))
+    assert out[hvac_mode_lever(CANTINA)] == "off"
+    assert ctrl.cellar_view["status"] == CELLAR_DAMP
+    # not drying -> the fan is back on its plain duty, not continuous
+    out = ctrl(_excl(_house(now=T0.replace(minute=40), temp=18.2, rh=78.0,
+                            fan_for=dt.timedelta(minutes=35))))
+    assert out[power_lever(CELLAR_FAN)] == "off"
+
+
+def test_switch_on_is_the_0_98_behaviour():
+    """cellar_split ON (the default) = exactly the 0.98.0 levers, scenario by scenario."""
+    cases = [
+        # (house kwargs, expected mode, expected setpoint)
+        (dict(), "cool", 18.0),                                   # hold
+        (dict(now=T0.replace(minute=15), temp=18.2, rh=74.0), "dry", None),
+        (dict(temp=18.5, rh=48.0), "cool", 19.5),                 # relax +1.5
+        (dict(temp=21.0, rh=48.0), "cool", 18.0),                 # warm push, floor
+    ]
+    for kwargs, mode, sp in cases:
+        a, b = SplitGroupController(), SplitGroupController()
+        out_default = a(_house(**kwargs))
+        out_on = b(_excl(_house(**kwargs), on=True))
+        assert out_default == out_on
+        assert out_on[hvac_mode_lever(CANTINA)] == mode
+        assert out_on.get(temperature_lever(CANTINA)) == sp
+        assert out_on[fan_mode_lever(CANTINA)] == "low"
+        assert b.cellar_view["head_excluded"] is False
+        assert b.cellar_view["head_held"] is False
+
+
+def test_split_ac_off_writes_nothing_even_when_excluded():
+    ctrl = SplitGroupController()
+    assert ctrl(_excl(_house(enabled=False))) == {}
+    assert ctrl.cellar_view["head_excluded"] is True     # the view still says so
+    assert ctrl.cellar_view["enabled"] is False
+    ctrl.observe_dark(_excl(_house()))                    # master off: read-only
+    assert ctrl.cellar_view["reason"] == REASON_EXCLUDED
+
+
+def test_exclusion_waits_for_min_on_and_comeback_waits_for_min_off():
+    ctrl = SplitGroupController()
+    out = ctrl(_excl(_house(), on=True))                  # T0: cooling starts
+    assert out[hvac_mode_lever(CANTINA)] == "cool"
+    out = ctrl(_excl(_house(now=T0 + dt.timedelta(minutes=2))))
+    assert out[hvac_mode_lever(CANTINA)] == "cool"        # min-on (5) not served
+    assert ctrl.cellar_view["head_held"] is True
+    assert ctrl.cellar_view["reason"] == REASON_EXCLUDED
+    out = ctrl(_excl(_house(now=T0 + dt.timedelta(minutes=6))))
+    assert out[hvac_mode_lever(CANTINA)] == "off"
+    assert ctrl.cellar_view["head_held"] is False
+    # switched back ON a minute later: min-off (3) holds it off until T0+9
+    out = ctrl(_excl(_house(now=T0 + dt.timedelta(minutes=7)), on=True))
+    assert out[hvac_mode_lever(CANTINA)] == "off"
+    out = ctrl(_excl(_house(now=T0 + dt.timedelta(minutes=10)), on=True))
+    assert out[hvac_mode_lever(CANTINA)] == "cool"
+
+
+async def test_cellar_split_switch_defaults_on_and_feeds_the_state(hass):
+    entry = await _setup(hass)
+    st = hass.states.get(CELLAR_SPLIT)
+    assert st.state == "on"
+    assert st.attributes["friendly_name"] == "Condizionatore cantina"
+    assert build_house_state(hass, entry, entry.runtime_data).cellar_split_enabled
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": CELLAR_SPLIT}, blocking=True,
+    )
+    assert hass.states.get(CELLAR_SPLIT).state == "off"
+    assert not build_house_state(hass, entry, entry.runtime_data).cellar_split_enabled
+
+
+async def test_cellar_split_switch_survives_a_restart(hass):
+    mock_restore_cache(hass, [State(CELLAR_SPLIT, "off")])
+    entry = await _setup(hass)
+    assert hass.states.get(CELLAR_SPLIT).state == "off"
+    assert not build_house_state(hass, entry, entry.runtime_data).cellar_split_enabled
+
+
+async def test_fail_safe_does_not_restart_an_excluded_wine_head(hass):
+    entry = await _setup(hass)
+    palestra = "climate.aircon_palestra_2"
+    hass.states.async_set(CANTINA, "off", {"temperature": 19.0})
+    hass.states.async_set(palestra, "cool", {"temperature": 24.0})
+    async_mock_service(hass, "switch", "turn_off")
+    async_mock_service(hass, "climate", "set_preset_mode")
+    modes = async_mock_service(hass, "climate", "set_hvac_mode")
+    temps = async_mock_service(hass, "climate", "set_temperature")
+    engine = SupervisorEngine(hass, entry, entry.runtime_data, policies=[], controllers=[])
+    engine._lever_states = {
+        hvac_mode_lever(CANTINA): LeverState(written="off"),
+        hvac_mode_lever(palestra): LeverState(written="cool"),
+    }
+    entry.runtime_data.split.cellar_head_excluded = True   # last cycle's snapshot
+    await engine.async_fail_safe()
+    by_entity = {c.data["entity_id"]: c.data["hvac_mode"] for c in modes}
+    assert CANTINA not in by_entity                       # no dead-man restart
+    assert by_entity[palestra] == "off"                   # trio hand-back unchanged
+    assert not [c for c in temps if c.data["entity_id"] == CANTINA]
+    assert hvac_mode_lever(CANTINA) not in engine._lever_states
+
+
+async def test_warm_alert_says_the_head_is_excluded(hass):
+    with freeze_time("2026-12-14 12:00:00") as frozen:
+        entry = await _setup(hass)
+        sent = async_mock_service(hass, "notify", "mobile_app_matphone16")
+        async_mock_service(hass, "notify", "mobile_app_pixel_10")
+        from custom_components.villa_hvac.cellar import CellarAlerts
+        alerts = CellarAlerts(hass, entry)
+        split = entry.runtime_data.split
+        split.observe_dark(_excl(_house(temp=21.5)))
+        split.cellar_view["enabled"] = True
+        now = dt.datetime(2026, 12, 14, 12, 0, tzinfo=dt.UTC)
+        await alerts.async_check(now)
+        frozen.tick(dt.timedelta(hours=3))
+        await alerts.async_check(now + dt.timedelta(hours=3))
+        assert [c.data["title"] for c in sent] == ["Cantina vini calda"]
+        assert "escluso" in sent[0].data["message"]
+        assert "garage" not in sent[0].data["message"]

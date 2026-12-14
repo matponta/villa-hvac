@@ -53,7 +53,8 @@ window.
    warm 3 h, cold 6 h, RH > 75 % for 6 h, RH < 50 % for 24 h, no mixed reading
    for 3 h while we drive the fan.
 
-Actuation needs `switch.supervisor` + `switch.split_ac`.
+Actuation needs `switch.supervisor` + `switch.split_ac` (and, for the head,
+`switch.cellar_split` ON — v0.99.0, below).
 
 > ⚠️ **Deploy gate:** disable the three legacy automations above, or they keep
 > overriding the split and the fan (the arbiter would concede for 2 h each time).
@@ -87,6 +88,42 @@ setpoint 20, t_high 21; sample 21.95 °C, RH 46 %). Two causes:
   (until 0.5 °C under it) the relax is dropped and the setpoint goes
   `WARM_PUSH` (1 °C) under the window setpoint, never below the unit's 18 °C;
   reason `troppo_calda`.
+
+## v0.99.0 — the wine head can be excluded, the trio stays managed (2026-12-14)
+
+Winter: with `switch.split_ac` ON the mixed cellar RH averaged ~40 %, well under
+the 55 % floor — the coil keeps drying even at the relaxed setpoint. The only
+way to stop it was `switch.split_ac` OFF, which drops palestra and garage too.
+Forcing the head `off` from an HA automation does not work: the arbiter
+re-asserts its value, concedes a 2 h "manual override", then starts again — mode
+changes on the shared outdoor unit every cycle of that game.
+
+- **`switch.cellar_split`** "Condizionatore cantina" (default ON, restored,
+  area Cantina vini). With `switch.split_ac` ON and this OFF the wine head gets
+  `hvac_mode: off` only — no setpoint, no fan_mode — once its min-on (5 min) is
+  served; back ON, it returns to the normal law after its min-off (3 min).
+- **Unchanged while excluded:** the circulation fan duty
+  (`number.cantina_ventilatore_minuti_per_ora`), the mixed reading,
+  `sensor.cantina_vini_stato`, VMC 1's cantina band and every cellar alert.
+- **Diagnostics:** `head_excluded: true`, reason `esclusa`, mode `off` on
+  `sensor.cantina_vini_stato`; `head_held: true` while the min-on still holds
+  the head on after the switch went OFF (also for `cede_al_garage`).
+- **No automatic protection (owner, 14/12):** a cellar out of its window while
+  excluded only pages. The warm and damp pages say the head is excluded.
+- **Fail-safe:** an excluded wine head is not restarted as the `cool` dead-man
+  (split_ac OFF, master OFF, HA stop/reload) — it stays off. The controller
+  snapshots the switch every cycle, because on unload the switch entity is gone
+  before the fail-safe runs.
+- `switch.split_ac` OFF is unchanged: nothing is written in steady state.
+- Palestra, garage, the heat-call yield: unchanged.
+
+Measured 14/12 (head switched off by hand at 11:01): the outdoor unit
+(`sensor.shellyproem50_441d647549cc_energy_meter_0_power`) did ~200 W pulses of
+~1:45 min every 11–25 min until 10:43, and none after 11:01 (hourly max 8 W
+11–12, 33 W 12–13) — those pulses were the wine head. Careful:
+`binary_sensor.cantina_split_compressore_attivo` is "power > 100 W **and** head
+in cool/dry", so it reads off by construction while the head is off; judge on
+the raw power.
 
 ## Open
 

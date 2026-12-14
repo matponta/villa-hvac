@@ -202,7 +202,13 @@ do local bang-bang regulation.
   / `solo_ventilatore_cantina` automations. v0.91.0: the sample is the MEAN of a
   fan run (the reading swings ±1.5 °C within one run), and above t_high the
   dry-air relax is dropped and the head is pushed 1 °C under the setpoint (≥18;
-  its own probe reads ~2 °C low) — reason `troppo_calda`.
+  its own probe reads ~2 °C low) — reason `troppo_calda`. v0.99.0:
+  `switch.cellar_split` "Condizionatore cantina" (default ON, restored): OFF keeps
+  the wine head `off` (after min-on) while `split_ac` still runs palestra/garage —
+  fan, sampling, view (`head_excluded`, reason `esclusa`) and alerts unchanged;
+  the fail-safe does NOT restart an excluded head (snapshot
+  `split.cellar_head_excluded`, the switch is gone on unload). Owner: alert only,
+  no automatic re-enable.
 - **Laundry drying (v0.97.0, `STORY_LAUNDRY.md`)** — `LaundryController`
   (`laundry.py`, pure `supervisor/laundry.py`), edge-triggered, outside the
   arbiter, owns `cover.vasistas_lavanderia`: short PURGES while hung laundry

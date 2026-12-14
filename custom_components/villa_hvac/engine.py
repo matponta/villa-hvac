@@ -164,6 +164,7 @@ from .controller import (
     shade_position,
     split_ac_enabled,
     cellar_settings,
+    cellar_split_enabled,
     gym_damp_enabled,
     gym_settings,
     supervisor_enabled,
@@ -887,6 +888,7 @@ def build_house_state(
         ),
         cellar_fan_since=cellar_fan.last_changed if cellar_fan is not None else None,
         cellar_temp=_num(hass, ZONES[CELLAR_ZONE].get("ep_temp")),
+        cellar_split_enabled=cellar_split_enabled(hass, entry),
         gym_enabled=gym_damp_enabled(hass, entry),
         gym_rh_palestra=_fresh_num(hass, GYM_RH_PALESTRA, GYM_RH_STALE_MIN.total_seconds()),
         gym_rh_bagno=_fresh_num(hass, GYM_RH_BAGNO, GYM_RH_STALE_MIN.total_seconds()),
@@ -2448,14 +2450,20 @@ class SupervisorEngine:
         A split given a mode+setpoint is its own thermostat, so the wine head
         (role ``storage``) is left in ``cool`` at its configured setpoint — a
         self-regulating dead-man that keeps protecting the cellar with no supervisor
-        alive. Every other managed head (palestra) goes ``off``. Garage is never
-        managed, so it is never here. Each write is guarded; the caller holds the
+        alive — unless the owner excluded it (v0.99.0, switch.cellar_split OFF):
+        then it is not written at all. Every other managed head (palestra) goes
+        ``off``. Garage is never managed, so it is never here. Each write is guarded; the caller holds the
         lock, and the lever state is dropped so a queued cycle can't re-assert.
         """
         managed = {lev for lev in self._lever_states if lev.startswith("hvac_mode:")}
         if not managed:
             return
         setpoint = SupervisorConfig.from_options(self.entry.options).split_cantina_setpoint
+        # v0.99.0: an owner-excluded wine head (switch.cellar_split OFF) stays off —
+        # no dead-man restart. Snapshot from the last cycle: on unload the switch
+        # entity is already torn down when this runs.
+        split = getattr(self.coordinator, "split", None)
+        cellar_excluded = bool(getattr(split, "cellar_head_excluded", False))
         for zone_id, zone in ZONES.items():
             if zone.get("ac_group") != SPLIT_GROUP:
                 continue
@@ -2465,7 +2473,9 @@ class SupervisorEngine:
             if entity is None or hvac_mode_lever(entity) not in managed:
                 continue
             try:
-                if zone.get("split_role") == SPLIT_ROLE_STORAGE:
+                if zone.get("split_role") == SPLIT_ROLE_STORAGE and cellar_excluded:
+                    pass               # excluded: never restarted by the hand-back
+                elif zone.get("split_role") == SPLIT_ROLE_STORAGE:
                     await self._call(
                         CLIMATE_DOMAIN, SERVICE_SET_HVAC_MODE,
                         {ATTR_ENTITY_ID: entity, ATTR_HVAC_MODE: "cool"},

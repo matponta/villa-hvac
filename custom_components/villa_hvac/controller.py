@@ -515,6 +515,12 @@ def split_ac_enabled(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return _switch_state(hass, entry, "split_ac") == STATE_ON
 
 
+def cellar_split_enabled(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """v0.99.0: the wine head stays under split_ac unless switch.cellar_split is
+    explicitly OFF (default ON; a missing/unknown switch keeps 0.98 behaviour)."""
+    return _switch_state(hass, entry, "cellar_split") != STATE_OFF
+
+
 def free_air_enabled(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """True when the #3 free-air / windows-open switch is on (opt-in).
 
